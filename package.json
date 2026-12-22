@@ -1,0 +1,19 @@
+{
+  "name": "cienciapaso",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "pdfjs-dist": "4.10.38",
+    "mammoth": "1.9.1",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.0.0",
+    "@tesseract.js-data/spa": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "mathjs": "14.6.0",
+    "nerdamer": "1.1.13"
+  },
+  "scripts": {
+    "build": "node scripts/vendor.mjs",
+    "test": "node --check dist/solver.js && node --check dist/app.js"
+  }
+}
