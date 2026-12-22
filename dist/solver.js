@@ -14,7 +14,72 @@ function mul(a,b){if(a.length+b.length>15)throw Error("Grado máximo excedido.")
 function poly(n){if(n.isParenthesisNode)return poly(n.content);if(n.isConstantNode&&typeof n.value==="number")return[n.value];if(n.isSymbolNode&&n.name==="x")return[0,1];if(n.isSymbolNode&&["pi","e"].includes(n.name))return[calc(n,[])];if(n.isOperatorNode){let a=poly(n.args[0]);if(n.args.length===1){if(n.op==="-")return a.map(x=>-x);if(n.op==="+")return a}if(n.args.length!==2)throw Error("Expresión no compatible.");let b=poly(n.args[1]);if(n.op==="+")return add(a,b);if(n.op==="-")return add(a,b,-1);if(n.op==="*")return mul(a,b);if(n.op==="/"&&b.length===1&&b[0]!==0)return a.map(x=>x/b[0]);if(n.op==="^"&&b.length===1&&Number.isInteger(b[0])&&b[0]>=0&&b[0]<=12){let c=[1];for(let i=0;i<b[0];i++)c=mul(c,a);return c}}throw Error("No es un polinomio en x compatible.")}
 function pp(p){let terms=[];for(let i=p.length-1;i>=0;i--){let c=p[i];if(Math.abs(c)<1e-10)continue;let abs=Math.abs(c),term=(i===0||abs!==1?f(abs):"")+(i>0?"x"+(i>1?"^"+i:""):"");terms.push((terms.length?(c<0?" − ":" + "):c<0?"−":"")+term)}return terms.join("")||"0"}
 function val(p,x){return p.reduce((s,c,i)=>s+c*x**i,0)}
+// Exact arithmetic for numeric radicals; never infer missing root signs.
+const SUP={"⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9"};
+function rootNotation(raw){
+let s=String(raw).trim().replace(/[−–—]/g,"-").replace(/[×·]/g,"*").replace(/÷/g,"/").replace(/^\s*(?:simplifica(?:r)?|reduce|reducir|calcula(?:r)?|halla|resuelve)\s*[: ]+/i,"").replace(/[.?!]+$/,"").trim();
+s=s.replace(/ra[ií]z\s+(cuadrada|c[uú]bica|cuarta|quinta|sexta)\s+de\s+(-?\d+(?:\/\d+)?)/gi,(_,w,n)=>"root("+n+","+({cuadrada:2,"cúbica":3,cubica:3,cuarta:4,quinta:5,sexta:6}[w.toLowerCase()])+")").replace(/ra[ií]z\s+de\s+(-?\d+)/gi,"root($1,2)").replace(/([⁰¹²³⁴⁵⁶⁷⁸⁹]+)\s*√/g,(_,v)=>"@"+Array.from(v).map(c=>SUP[c]).join("")+"@").replace(/∛/g,"@3@").replace(/∜/g,"@4@").replace(/√/g,"@2@");
+let out="",i=0;
+while(i<s.length){if(s[i]!=="@"){out+=s[i++];continue}let m=s.slice(i).match(/^@(\d+)@\s*/);if(!m)throw Error("Índice de raíz no reconocido.");i+=m[0].length;let j=i,arg;if(s[i]==="("){let depth=0;do{if(s[j]==="(")depth++;if(s[j]===")")depth--;j++}while(j<s.length&&depth);if(depth)throw Error("Falta cerrar el paréntesis del radical.");arg=s.slice(i+1,j-1)}else{let n=s.slice(i).match(/^-?\d+(?:\.\d+)?/);if(!n)throw Error("Escribe el radicando entre paréntesis, por ejemplo √(72).");arg=n[0];j=i+n[0].length}if(/[\d)]$/.test(out))out+="*";out+="root("+arg+","+m[1]+")";i=j}
+return out.replace(/([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g,v=>"^"+Array.from(v).map(c=>SUP[c]).join("")).replace(/\bsqrt\s*\(/gi,"root2(").replace(/\bcbrt\s*\(/gi,"root3(").replace(/\broot\(/g,"root(");
+}
+const absB=n=>n<0n?-n:n;
+function gcdB(a,b){a=absB(a);b=absB(b);while(b){[a,b]=[b,a%b]}return a||1n}
+function rat(n,d=1n){n=BigInt(n);d=BigInt(d);if(!d)throw Error("No se puede dividir por cero.");if(d<0n){n=-n;d=-d}let g=gcdB(n,d);n/=g;d/=g;if(absB(n)>10n**28n||d>10n**28n)throw Error("Expresión radical demasiado grande.");return {n,d}}
+const ra=(a,b)=>rat(a.n*b.d+b.n*a.d,a.d*b.d),rm=(a,b)=>rat(a.n*b.n,a.d*b.d),rd=(a,b)=>rat(a.n*b.d,a.d*b.n),rn=a=>rat(-a.n,a.d);
+function rp(a,k){if(!Number.isInteger(k)||Math.abs(k)>64)throw Error("Exponente fuera del rango admitido.");return k<0?rat(a.d**BigInt(-k),a.n**BigInt(-k)):rat(a.n**BigInt(k),a.d**BigInt(k))}
+const rr=a=>a.d===1n?a.n.toString():a.n+"/"+a.d;
+function numberRat(n){if(!Number.isFinite(n)||Math.abs(n)>1e12)throw Error("Número fuera de rango.");let s=String(n);if(!/^-?\d+(?:\.\d+)?$/.test(s))throw Error("Escribe el número sin notación científica.");let [a,b=""]=s.split(".");return rat(BigInt(a+b),10n**BigInt(b.length))}
+function rationalNode(n){if(n.isParenthesisNode)return rationalNode(n.content);if(n.isConstantNode&&typeof n.value==="number")return numberRat(n.value);if(n.isOperatorNode){let a=rationalNode(n.args[0]);if(n.args.length===1)return n.op==="-"?rn(a):n.op==="+"?a:(()=>{throw Error("Operación no admitida.")})();let b=rationalNode(n.args[1]);if(n.op==="+")return ra(a,b);if(n.op==="-")return ra(a,rn(b));if(n.op==="*")return rm(a,b);if(n.op==="/")return rd(a,b);if(n.op==="^"&&b.d===1n)return rp(a,Number(b.n))}throw Error("El radical debe contener números racionales; para variables o funciones, utiliza IA local.")}
+function primes(n){n=absB(n);if(n>1000000000000n)throw Error("El radicando supera el límite del motor exacto (10¹²).");let map=new Map();for(let p=2n;p*p<=n;p+=p===2n?1n:2n){let k=0;while(n%p===0n){n/=p;k++}if(k)map.set(p,k)}if(n>1n)map.set(n,1);return map}
+function gcdN(a,b){while(b){[a,b]=[b,a%b]}return Math.abs(a)||1}
+function lcm(a,b){return a/gcdN(a,b)*b}
+function rootText(n,rad){return (n===2?"√":n===3?"∛":n===4?"∜":String(n)+"-ésima raíz de ")+(n<=4?(/^[0-9]+$/.test(String(rad))?String(rad):"("+rad+")"):"("+rad+")")}
+function factorText(map){return [...map].map(([p,k])=>String(p)+(k>1?"^"+k:"")).join(" · ")||"1"}
+function term(c=rat(1n), ex=new Map()){let residue=new Map();if(c.n===0n)return{c,ex:residue};for(let [p,z] of ex){let whole=z.n/z.d;if(z.n<0n&&z.n%z.d)whole--;let rem=ra(z,rat(-whole));if(whole)c=rm(c,rp(rat(p),Number(whole)));if(rem.n)residue.set(p,rem)}return{c,ex:residue}}
+function combineTerm(a,b,div=false){let ex=new Map(a.ex);for(let [p,z] of b.ex)ex.set(p,ra(ex.get(p)||rat(0n),div?rn(z):z));return term(div?rd(a.c,b.c):rm(a.c,b.c),ex)}
+function termKey(t){return [...t.ex.entries()].sort((a,b)=>a[0]<b[0]?-1:1).map(([p,z])=>p+":"+rr(z)).join(",")}
+function mergeTerms(ts){let out=new Map();for(let t of ts){let key=termKey(t),prev=out.get(key);out.set(key,prev?{c:ra(prev.c,t.c),ex:t.ex}:t)}return [...out.values()].filter(t=>t.c.n!==0n)}
+function describeTerm(t){if(!t.ex.size)return rr(t.c);let n=1;for(let a of t.ex.values())n=lcm(n,Number(a.d));if(n>60)throw Error("Índices combinados demasiado grandes.");let rad=1n;for(let [p,z] of t.ex){rad*=p**(z.n*BigInt(n)/z.d);if(rad>10n**30n)throw Error("Radicando resultante demasiado grande.")}let v=rootText(n,rad),c=t.c;if(c.n===c.d)return v;if(c.n===-c.d)return "−"+v;if(c.d===1n)return c.n+"·"+v;let num=c.n===1n?"":c.n===-1n?"−":c.n+"·";return num+v+"/"+c.d}
+function describeTerms(ts){if(!ts.length)return "0";return ts.map((t,i)=>{let d=describeTerm(t).replace(/^-/,"−");return i?(d.startsWith("−")?" − "+d.slice(1):" + "+d):d}).join("")}
+function numericTerm(t){let y=Number(t.c.n)/Number(t.c.d);for(let [p,z] of t.ex)y*=Number(p)**(Number(z.n)/Number(z.d));return y}
+function radicalSolve(raw){
+if(!/(?:√|∛|∜|\b(?:sqrt|cbrt|root)\s*\(|ra[ií]z\s+(?:cuadrada|c[uú]bica|cuarta|quinta|sexta|de))/i.test(raw))return null;
+if(/=/.test(raw))throw Error("Para simplificar radicales escribe solo la expresión, sin las respuestas del libro ni una ecuación completa.");
+let expr=rootNotation(raw);if(expr.length>400||!/^[\d\s.,+*/^()\-a-z]+$/i.test(expr))throw Error("El radical tiene caracteres ilegibles o no compatibles. Revisa el original.");
+const steps=[];let ast=node(expr),roots=0;
+function walk(n){if(n.isParenthesisNode)return walk(n.content);if(n.isFunctionNode&&["root","root2","root3"].includes(n.name)){roots++;let idx=n.name==="root2"?2:n.name==="root3"?3:Number(rationalNode(n.args[1]||{}).n);if(n.name==="root"&&(n.args.length!==2||rationalNode(n.args[1]).d!==1n)||n.name!=="root"&&n.args.length!==1||!Number.isInteger(idx)||idx<2||idx>12)throw Error("Índice válido: de 2 a 12.");let value=rationalNode(n.args[0]);if(value.n<0n&&idx%2===0)throw Error("Una raíz de índice par de un número negativo no tiene valor real.");if(!value.n){steps.push(S("Raíz de cero",rootText(idx,0)+" = 0"));return [term(rat(0n))]}let np=primes(value.n),dp=primes(value.d),ex=new Map();for(let [p,k] of np)ex.set(p,rat(BigInt(k),BigInt(idx)));for(let [p,k] of dp)ex.set(p,ra(ex.get(p)||rat(0n),rat(BigInt(-k),BigInt(idx))));let coeff=rat(value.n<0n?-1n:1n),t=term(coeff,ex);
+steps.push(S("Factorizar el radicando",rr(value)+" = "+(value.n<0n?"−":"")+factorText(np)+(value.d!==1n?" / ("+factorText(dp)+")":"")));
+let groups=[...np].filter(([p,k])=>k>=idx).map(([p,k])=>p+"^"+(Math.floor(k/idx)*idx)+" ("+Math.floor(k/idx)+" grupo(s) de "+idx+")");
+steps.push(S("Extraer potencias perfectas de índice "+idx,(groups.length?"Se extraen "+groups.join(", ")+". ":"No quedan grupos completos de "+idx+" factores en el numerador. ")+(value.d!==1n?"También se simplifica o racionaliza el denominador. ":"")+"Por cada grupo de "+idx+" factores iguales, sale un factor de la raíz.\n"+rootText(idx,rr(value))+" = "+describeTerm(t)));
+return[t]}
+if(n.isOperatorNode){if(n.args.length===1){let a=walk(n.args[0]);if(n.op==="-")return a.map(t=>({...t,c:rn(t.c)}));if(n.op==="+")return a}
+let a=walk(n.args[0]),b=walk(n.args[1]),r;if(n.op==="+"||n.op==="-"){r=mergeTerms(a.concat(n.op==="-"?b.map(t=>({...t,c:rn(t.c)})):b));steps.push(S("Reducir radicales semejantes",describeTerms(a)+" "+n.op+" ("+describeTerms(b)+") = "+describeTerms(r)+"\nSolo se suman o restan coeficientes de radicales con el mismo índice y radicando."));return r}
+if(n.op==="*"){if(a.length*b.length>80)throw Error("Producto demasiado extenso.");r=mergeTerms(a.flatMap(x=>b.map(y=>combineTerm(x,y))));steps.push(S("Multiplicar y simplificar","("+describeTerms(a)+") × ("+describeTerms(b)+") = "+describeTerms(r)));return r}
+if(n.op==="/"){if(b.length!==1||b[0].c.n===0n)throw Error("Solo se admite dividir por un término radical no nulo.");r=mergeTerms(a.map(x=>combineTerm(x,b[0],true)));steps.push(S("Dividir y racionalizar","("+describeTerms(a)+") / ("+describeTerms(b)+") = "+describeTerms(r)));return r}
+if(n.op==="^"){let z=rationalNode(n.args[1]);if(z.d!==1n||z.n<0n||z.n>8n||a.length!==1)throw Error("Solo se admiten potencias enteras de 0 a 8 de un término radical.");r=[term()];for(let i=0;i<Number(z.n);i++)r=[combineTerm(r[0],a[0])];return r}}
+return[term(rationalNode(n))]}
+let ts=mergeTerms(walk(ast));if(!roots)throw Error("No se encontró ningún radical.");let ans=describeTerms(ts),approx=ts.reduce((sum,t)=>sum+numericTerm(t),0);
+function numericOriginal(n){if(n.isParenthesisNode)return numericOriginal(n.content);if(n.isConstantNode)return n.value;if(n.isFunctionNode){let x=numericOriginal(n.args[0]),idx=n.name==="root2"?2:n.name==="root3"?3:numericOriginal(n.args[1]);return x<0?-Math.pow(-x,1/idx):Math.pow(x,1/idx)}if(n.isOperatorNode){let a=numericOriginal(n.args[0]);if(n.args.length===1)return n.op==="-"?-a:a;let b=numericOriginal(n.args[1]);return n.op==="+"?a+b:n.op==="-"?a-b:n.op==="*"?a*b:n.op==="/"?a/b:Math.pow(a,b)}throw Error("No se pudo comprobar el valor numérico.");}
+let original=numericOriginal(ast);if(!Number.isFinite(original)||!Number.isFinite(approx)||Math.abs(original-approx)>1e-7*Math.max(1,Math.abs(original),Math.abs(approx)))throw Error("La comprobación numérica no coincide; no se devuelve una solución no verificada.");steps.push(S("Expresión exacta simplificada",ans));return result("Matemáticas","Simplificación de radicales",ans,steps,"Valor original ≈ "+f(original)+"; expresión reducida ≈ "+f(approx)+". Coinciden. Los factores restantes tienen exponentes menores que el índice.")}
+function explicitRoot(text){return /(?:√|∛|∜|\b(?:sqrt|cbrt|root)\s*\(|ra[ií]z\s+(?:cuadrada|c[uú]bica|cuarta|quinta|sexta|de))/i.test(text)}
+function reviewRadicals(raw){
+let s=String(raw).replace(/\r/g,""),lines=s.split("\n"),context=/radicales|subradical|radicando|simplificaci[oó]n de radicales/i.test(s)||lines.filter(l=>/^\s*(?:\d+[.)]\s+)?simplifica(?:r)?\s*[: ]/i.test(l)).length>=2,items=[];
+if(!context&&lines.filter(l=>explicitRoot(l)).length<2)return null;
+for(let [i,line] of lines.entries()){let t=line.trim();if(!t||/^(?:CAP[IÍ]TULO|SIMPLIFICACI[ÓO]N DE RADICALES|Un radical|Para reducir|As[ií],)/i.test(t))continue;
+let instruction=t.match(/^(?:\d+[.)]\s*)?(?:simplifica(?:r)?|reducir|reduce)\s*[: ]+(.+)$/i),numbered=t.match(/^\d+[.)]\s+(.+)$/),plain=explicitRoot(t)&&!/\b(?:que|porque|cuando|factor|observamos|tiene|expresi[oó]n)\b/i.test(t),candidate=instruction?.[1]||numbered?.[1]||(plain?t:null);if(!candidate)continue;
+candidate=candidate.split(/\s+R\s*\.?\s+/i)[0].trim().replace(/[.]+$/,"");if(!candidate)continue;
+let proposed=candidate,warning="",ready=false;
+if(explicitRoot(candidate)){try{radicalSolve(candidate);ready=true}catch{warning="La expresión contiene símbolos o columnas difíciles de leer; corrígela manualmente."}}
+else if(/^[/\[]\s*\d+$/.test(candidate)&&instruction){proposed="√"+candidate.replace(/^[/\[]\s*/,"");warning="Posible raíz cuadrada: el OCR perdió el símbolo. Confirma con el original."}
+else if(instruction||context&&numbered){warning="No se identifica con certeza la raíz, su índice o el radicando. Transcribe el ejercicio."}
+else continue;
+items.push({line:i+1,original:t,expression:proposed,ready,warning});if(items.length>=40)break}
+return items.length?{items,context}:null}
+
 function mathsolve(raw,level){
+let exactRoot=radicalSolve(raw);if(exactRoot)return exactRoot;
+if(/^\s*(?:simplifica(?:r)?|reduce)\s+[/\[]\s*\d/i.test(raw))throw Error("El símbolo inicial parece una raíz mal reconocida por OCR. Verifica el original y escribe √, ∛ o root(radicando, índice).");
 let t=normalize(raw).replace(/^(?:resuelve|resolver|soluciona|calcula|calcular|simplifica|simplificar|encuentra|halla)\s*[: ]\s*/i,"").replace(/^(?:la\s+)?(?:ecuación|ecuacion|expresión|expresion)\s*[: ]\s*/i,"").replace(/[?¿]$/g,"").trim();
 let percent=t.match(/^(?:cu[aá]nto\s+es\s+)?(\d+(?:\.\d+)?)\s*%\s+de\s+(\d+(?:\.\d+)?)\.?$/i);if(percent){let a=+percent[1],b=+percent[2],r=a*b/100;return result("Matemáticas","Porcentaje",f(r),[S("Convertir el porcentaje",f(a)+"% = "+f(a)+" ÷ 100 = "+f(a/100)),S("Multiplicar por la cantidad",f(a/100)+" × "+f(b)+" = "+f(r))],"El resultado representa "+f(a)+" de cada 100 unidades de "+f(b)+".")}
 let integral=t.match(/^(?:integra(?:r)?|integral(?:\s+(?:indefinida\s+)?de)?|∫)\s*[: ]*\s*(.+)$/i);
@@ -70,13 +135,23 @@ return result("Química","Balanceo de ecuación química",answer,[S("Identificar
 function chemistry(raw){if(/→|->|=>/.test(raw)||/^balancea/i.test(raw))return balance(raw);let t=normalize(raw);let m=t.match(/(?:masa molar(?:\s+de)?|moles(?:\s+de)?)\s*[: ]\s*([A-Z][A-Za-z0-9()\[\]]*)/);if(!m){m=t.match(/(?:Masa molar(?:\s+de)?|Moles(?:\s+de)?)\s*[: ]\s*([A-Z][A-Za-z0-9()\[\]]*)/)}if(!m)throw Error("Usa «Masa molar de H2SO4» o «Balancea Fe + O2 → Fe2O3».");let formula=m[1],map=parseFormula(formula),terms=Object.entries(map).map(([el,n])=>({el,n,v:mass[el],sub:n*mass[el]})),M=terms.reduce((s,a)=>s+a.sub,0);let steps=[S("Contar átomos en "+formula,terms.map(a=>a.el+": "+a.n).join("\n")),S("Multiplicar por masas atómicas",terms.map(a=>a.el+": "+a.n+" × "+f(a.v)+" = "+f(a.sub)+" g/mol").join("\n")),S("Sumar contribuciones","M = "+terms.map(a=>f(a.sub)).join(" + ")+" = "+f(M)+" g/mol")];if(/moles/i.test(t)){let g=t.match(/(?:\bm\s*=\s*)?([\d.]+)\s*g\b/);if(!g||+g[1]<0)throw Error("Especifica la masa en gramos. Ejemplo: Calcula moles de NaCl con m=58.44 g.");let a=+g[1],ans=a/M;steps.push(S("Calcular la cantidad de sustancia","n = m/M = "+f(a)+" g / "+f(M)+" g/mol = "+f(ans)+" mol"));return result("Química","Cantidad de sustancia",f(ans)+" mol",steps,"g ÷ (g/mol) = mol. Masas atómicas aproximadas.")}return result("Química","Masa molar",f(M)+" g/mol",steps,"Se sumó la contribución de cada elemento según su subíndice; masas atómicas aproximadas.")}
 function solveOne(raw,subject="Automática",level="Intermedio"){let t=String(raw).trim();if(!t)throw Error("Escribe un ejercicio.");if(t.length>3500)throw Error("El motor integrado procesa un ejercicio breve cada vez. Divide el texto o usa IA local.");if(subject==="Química")return chemistry(t);if(subject==="Física")return physics(t);if(subject==="Matemáticas")return mathsolve(t,level);if(/→|->|=>|balancea|masa molar|moles\s+de/i.test(t))return chemistry(t);if(/\b(?:v0|v₀|[a-zA-Z])\s*=\s*-?\d+(?:[.,]\d+)?\s*(?:m\/s|kg|m\b|s\b|N\b|V\b|A\b|Ω)/.test(t)||/(velocidad|fuerza|aceleraci[oó]n|energ[ií]a|ley de ohm)/i.test(t))return physics(t);return mathsolve(t,level)}
 function solve(raw,subject="Automática",level="Intermedio"){
-let text=String(raw).trim(),parts=text.split(/(?:^|\n)\s*(?:\d+[.)]\s+|[Ee]jercicio\s+\d+[:.]\s*)/).map(t=>t.trim()).filter(Boolean);
-if(parts.length>1&&/(?:^|\n)\s*(?:\d+[.)]\s+|[Ee]jercicio\s+\d+[:.]\s*)/.test(text)){
-if(parts.length>10)throw Error("El motor integrado admite hasta 10 ejercicios numerados por tanda.");
+let text=String(raw).trim();
+if(["Matemáticas","Automática"].includes(subject)){
+const review=reviewRadicals(text);
+if(review&&(review.context||review.items.length>1)){
+let steps=[],checks=[],count=0;
+for(let [i,item] of review.items.entries()){
+const label="Expresión "+(i+1);
+if(item.ready){try{const r=radicalSolve(item.expression);count++;steps.push(S(label+": "+r.answer,item.original+"\n\n"+r.steps.map((v,j)=>(j+1)+". "+v.title+"\n"+v.body).join("\n\n")));checks.push(label+": "+r.check)}catch(e){steps.push(S(label+": revisar lectura",item.original+"\n"+e.message));checks.push(label+": pendiente de revisión.")}}
+else {steps.push(S(label+": revisar lectura",item.original+"\n"+item.warning+(item.expression!==item.original.replace(/^(?:simplifica(?:r)?|reduce)\s*[: ]+/i,"")?"\nTexto sugerido o detectado: "+item.expression:"")));checks.push(label+": pendiente de revisión.")}}
+return result("Matemáticas","Radicales detectados",count+" de "+review.items.length+" expresiones resueltas",steps,checks.join("\n")+"\nLos párrafos de teoría y encabezados se omiten. Las expresiones ambiguas no se calculan hasta revisarlas.");}}
+let re=/(?:^|\n)\s*(?:\d+[.)]\s+|[Ee]jercicio\s+\d+[:.]\s*)/g, matches=[...text.matchAll(re)],parts=matches.length?matches.map((m,i)=>text.slice(m.index+m[0].length,matches[i+1]?.index??text.length).trim()).filter(Boolean):[text];
+if(parts.length>1&&matches.length){
+if(parts.length>40)throw Error("El motor integrado admite hasta 40 ejercicios numerados por tanda.");
 let count=0,steps=[],checks=[];
 parts.forEach((p,i)=>{try{let r=solveOne(p,subject,level);count++;steps.push(S("Ejercicio "+(i+1)+": "+r.title,p+"\nResultado: "+r.answer+"\n\n"+r.steps.map((s,j)=>(j+1)+". "+s.title+"\n"+s.body).join("\n\n")));checks.push("Ejercicio "+(i+1)+": "+r.check)}catch(e){steps.push(S("Ejercicio "+(i+1)+": no resuelto",p+"\n"+e.message));checks.push("Ejercicio "+(i+1)+": pendiente.")}});
 return result(subject,"Lote de ejercicios",count+" de "+parts.length+" resueltos",steps,checks.join("\n"))}
-return solveOne(text,subject,level)
+return solveOne(matches.length===1?parts[0]:text,subject,level)
 }
-root.CienciaSolver={solve,normalize};
+root.CienciaSolver={solve,normalize,reviewRadicals};
 })(typeof globalThis!=="undefined"?globalThis:window);
